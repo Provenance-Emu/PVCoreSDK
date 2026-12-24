@@ -1,0 +1,103 @@
+// Custom Clang module map for the rcheevos C library.
+//
+// WHY THIS FILE EXISTS
+// --------------------
+// rcheevos.h includes rc_runtime.h *before* rc_runtime_types.h.  rc_runtime.h
+// defines the guard macro RC_RUNTIME_H which suppresses the typedef block in
+// rc_runtime_types.h.  The original module map used `umbrella header "rcheevos.h"`
+// which caused the entire module to be compiled with rcheevos.h processed first,
+// pre-defining RC_RUNTIME_H.  When rc_runtime_types.h was then compiled as part
+// of that module context, its typedef block (guarded by `#ifndef RC_RUNTIME_H`)
+// was skipped.  Source files using those typedefs without the "struct" keyword
+// failed with "must use 'struct' tag to refer to type 'rc_memref_t'".
+//
+// FIX
+// ---
+// Declare all public headers as explicit per-header submodules WITHOUT an
+// umbrella header.  Clang compiles each submodule in isolation, so RC_RUNTIME_H
+// is never pre-defined when rc_runtime_types.h is compiled.  All typedefs are
+// therefore present in the module.
+//
+// rcheevos.h is kept as a textual header so it can still be used as a
+// traditional all-in-one include without triggering a separate module compile.
+
+module CRcheevos {
+    // rc_export.h contains only macros (RC_BEGIN_C_DECLS, RC_CCONV, RC_EXPORT).
+    // Mark it textual so the macros are available everywhere without needing a
+    // separate submodule compilation step.
+    textual header "rc_export.h"
+
+    module rc_error {
+        header "rc_error.h"
+        export *
+    }
+
+    // rc_runtime_types.h MUST be an explicit submodule compiled in isolation
+    // so that its typedef block (guarded by `#ifndef RC_RUNTIME_H`) is retained.
+    module rc_runtime_types {
+        header "rc_runtime_types.h"
+        export *
+    }
+
+    module rc_runtime {
+        header "rc_runtime.h"
+        export *
+    }
+
+    module rc_util {
+        header "rc_util.h"
+        export *
+    }
+
+    module rc_consoles {
+        header "rc_consoles.h"
+        export *
+    }
+
+    module rc_hash {
+        header "rc_hash.h"
+        export *
+    }
+
+    module rc_client {
+        header "rc_client.h"
+        export *
+    }
+
+    explicit module rc_client_raintegration {
+        header "rc_client_raintegration.h"
+        export *
+    }
+
+    module rapi {
+        module rc_api_request {
+            header "rc_api_request.h"
+            export *
+        }
+        module rc_api_runtime {
+            header "rc_api_runtime.h"
+            export *
+        }
+        module rc_api_user {
+            header "rc_api_user.h"
+            export *
+        }
+        module rc_api_info {
+            header "rc_api_info.h"
+            export *
+        }
+        module rc_api_editor {
+            header "rc_api_editor.h"
+            export *
+        }
+        export *
+    }
+
+    // rcheevos.h is the legacy all-in-one convenience include.  Mark it textual
+    // so consumers that `#include "rcheevos.h"` get textual processing rather
+    // than a separate compiled submodule (which would re-introduce the include-
+    // order problem that this file is designed to prevent).
+    textual header "rcheevos.h"
+
+    export *
+}
