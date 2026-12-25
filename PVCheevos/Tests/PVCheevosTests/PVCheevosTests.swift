@@ -191,13 +191,6 @@ struct RetroAchievementsSettingsTests {
     #expect(credentials.username == "testuser")
 }
 
-// MARK: - Client Creation Tests
-@Test func testClientCreation() async {
-    let client = PVCheevos.client(username: "testuser", webAPIKey: "testkey")
-    let isAuth = await client.isAuthenticated
-    #expect(isAuth == false)
-}
-
 // MARK: - Error Tests
 @Test func testRetroErrorDescription() {
     #expect(RetroError.invalidCredentials.localizedDescription == "Invalid credentials provided")
@@ -289,294 +282,6 @@ struct RetroAchievementsSettingsTests {
 
     #expect(response.user == "testuser")
     #expect(response.totalPoints == 1000)
-}
-
-// MARK: - API Client Tests
-@Test func testGetUserProfileSuccess() async throws {
-    let mockSession = MockURLSession()
-    let testData = """
-    {
-        "User": "testuser",
-        "TotalPoints": 1500,
-        "MemberSince": "2020-01-01",
-        "Motto": "Game on!"
-    }
-    """.data(using: .utf8)!
-
-    mockSession.setMockResponse(data: testData)
-
-    let credentials = RetroCredentials.webAPIKey(username: "testuser", webAPIKey: "testkey")
-    let client = RetroAchievementsClient(credentials: credentials, urlSession: mockSession)
-
-    let profile = try await client.getUserProfile(username: "testuser")
-
-    #expect(profile.user == "testuser")
-    #expect(profile.totalPoints == 1500)
-    #expect(profile.memberSince == "2020-01-01")
-    #expect(profile.motto == "Game on!")
-}
-
-@Test func testGetUserAwardsSuccess() async throws {
-    let mockSession = MockURLSession()
-    let testData = """
-    {
-        "TotalAwardsCount": 5,
-        "MasteryAwardsCount": 2,
-        "VisibleUserAwards": [
-            {
-                "AwardedAt": "2023-01-01",
-                "AwardType": "Mastery",
-                "Title": "Game Master"
-            }
-        ]
-    }
-    """.data(using: .utf8)!
-
-    mockSession.setMockResponse(data: testData)
-
-    let credentials = RetroCredentials.webAPIKey(username: "testuser", webAPIKey: "testkey")
-    let client = RetroAchievementsClient(credentials: credentials, urlSession: mockSession)
-
-    let awards = try await client.getUserAwards(username: "testuser")
-
-    #expect(awards.totalAwardsCount == 5)
-    #expect(awards.masteryAwardsCount == 2)
-    #expect(awards.visibleUserAwards?.count == 1)
-    #expect(awards.visibleUserAwards?.first?.title == "Game Master")
-}
-
-@Test func testCredentialValidation() async {
-    let mockSession = MockURLSession()
-    let testData = """
-    {
-        "User": "testuser",
-        "TotalPoints": 1000
-    }
-    """.data(using: .utf8)!
-
-    mockSession.setMockResponse(data: testData)
-
-    let credentials = RetroCredentials.webAPIKey(username: "testuser", webAPIKey: "validkey")
-    let client = RetroAchievementsClient(credentials: credentials, urlSession: mockSession)
-
-    let isValid = await client.validateCredentials()
-    #expect(isValid == true)
-}
-
-@Test func testCredentialValidationFailure() async {
-    let mockSession = MockURLSession()
-    mockSession.setMockResponse(data: Data(), statusCode: 401)
-
-    let credentials = RetroCredentials.webAPIKey(username: "testuser", webAPIKey: "invalidkey")
-    let client = RetroAchievementsClient(credentials: credentials, urlSession: mockSession)
-
-    let isValid = await client.validateCredentials()
-    #expect(isValid == false)
-}
-
-// MARK: - Login Tests
-
-/// Verifies that login followed by full profile fetch populates all profile fields
-@Test func testLoginPopulatesFullProfile() async throws {
-    RetroCredentialsManager.shared.clearAll()
-    let mockSession = MockURLSession()
-
-    let loginData = """
-    {
-        "Success": true,
-        "User": "testuser",
-        "Token": "auth_token_12345",
-        "Score": 1500,
-        "SoftcoreScore": 800,
-        "Permissions": 1,
-        "AccountType": "Registered"
-    }
-    """.data(using: .utf8)!
-
-    let fullProfileData = """
-    {
-        "User": "testuser",
-        "UserPic": "/UserPic/testuser.png",
-        "MemberSince": "2019-03-15 10:30:00",
-        "TotalPoints": 1500,
-        "TotalSoftcorePoints": 800,
-        "TotalTruePoints": 4200,
-        "ContribCount": 5,
-        "ContribYield": 100,
-        "Permissions": 1,
-        "ID": 12345,
-        "Motto": "Retro gaming forever"
-    }
-    """.data(using: .utf8)!
-
-    await mockSession.enqueueResponse(data: loginData)
-    await mockSession.enqueueResponse(data: fullProfileData)
-
-    let client = RetroAchievementsClient(urlSession: mockSession)
-    let session = try await client.login(username: "testuser", password: "testpass")
-
-    #expect(session.user.user == "testuser")
-    #expect(session.token == "auth_token_12345")
-    #expect(session.user.totalPoints == 1500)
-    #expect(session.user.totalTruePoints == 4200)
-    #expect(session.user.memberSince == "2019-03-15 10:30:00")
-    #expect(session.user.contribCount == 5)
-    #expect(session.user.contribYield == 100)
-    #expect(session.user.motto == "Retro gaming forever")
-    #expect(session.user.id == 12345)
-}
-
-/// Verifies login still succeeds even if the full profile fetch fails,
-/// falling back to the partial profile from the login response
-@Test func testLoginFallsBackToPartialProfileOnFetchFailure() async throws {
-    RetroCredentialsManager.shared.clearAll()
-    let mockSession = MockURLSession()
-
-    let loginData = """
-    {
-        "Success": true,
-        "User": "testuser",
-        "Token": "auth_token_12345",
-        "Score": 500,
-        "SoftcoreScore": 200
-    }
-    """.data(using: .utf8)!
-
-    await mockSession.enqueueResponse(data: loginData)
-    await mockSession.enqueueResponse(data: Data(), statusCode: 500)
-
-    let client = RetroAchievementsClient(urlSession: mockSession)
-    let session = try await client.login(username: "testuser", password: "testpass")
-
-    #expect(session.user.user == "testuser")
-    #expect(session.user.totalPoints == 500)
-    #expect(session.user.totalSoftcorePoints == 200)
-    // These should be nil since the full profile fetch failed
-    #expect(session.user.memberSince == nil)
-    #expect(session.user.totalTruePoints == nil)
-    #expect(session.user.contribCount == nil)
-}
-
-/// Verifies login with wrong password throws authenticationFailed
-@Test func testLoginFailure() async {
-    RetroCredentialsManager.shared.clearAll()
-    let mockSession = MockURLSession()
-    let loginData = """
-    {
-        "Success": false,
-        "User": null,
-        "Token": null
-    }
-    """.data(using: .utf8)!
-
-    mockSession.setMockResponse(data: loginData)
-
-    let client = RetroAchievementsClient(urlSession: mockSession)
-
-    do {
-        _ = try await client.login(username: "testuser", password: "wrongpass")
-        #expect(Bool(false), "Should have thrown an error")
-    } catch let error as RetroError {
-        if case .authenticationFailed = error {
-            // Expected
-        } else {
-            #expect(Bool(false), "Expected authenticationFailed error, got \(error)")
-        }
-    } catch {
-        #expect(Bool(false), "Expected RetroError")
-    }
-}
-
-/// Verifies the PVCheevos.login convenience method works
-@Test func testPVCheevosLoginMethod() async throws {
-    RetroCredentialsManager.shared.clearAll()
-    let mockSession = MockURLSession()
-
-    let loginData = """
-    {
-        "Success": true,
-        "User": "testuser",
-        "Token": "auth_token_12345",
-        "Score": 1500
-    }
-    """.data(using: .utf8)!
-
-    let fullProfileData = """
-    {
-        "User": "testuser",
-        "TotalPoints": 1500,
-        "MemberSince": "2020-06-01 00:00:00",
-        "TotalTruePoints": 3000
-    }
-    """.data(using: .utf8)!
-
-    await mockSession.enqueueResponse(data: loginData)
-    await mockSession.enqueueResponse(data: fullProfileData)
-
-    let client = try await PVCheevos.login(
-        username: "testuser",
-        password: "testpass",
-        urlSession: mockSession
-    )
-
-    let isAuth = await client.isAuthenticated
-    #expect(isAuth == true)
-
-    let username = await client.currentUsername
-    #expect(username == "testuser")
-}
-
-// MARK: - Web API Key Auth Tests
-
-/// Verifies that a client created with web API key can call getUserProfile
-@Test func testWebAPIKeyAuthFetchesProfile() async throws {
-    let mockSession = MockURLSession()
-    let profileData = """
-    {
-        "User": "testuser",
-        "TotalPoints": 2500,
-        "TotalTruePoints": 7500,
-        "MemberSince": "2018-05-20 14:00:00",
-        "ContribCount": 0,
-        "ContribYield": 0,
-        "ID": 99999,
-        "Motto": "Hello world"
-    }
-    """.data(using: .utf8)!
-
-    mockSession.setMockResponse(data: profileData)
-
-    let client = PVCheevos.client(username: "testuser", webAPIKey: "my_api_key", urlSession: mockSession)
-    let profile = try await client.getUserProfile(username: "testuser")
-
-    #expect(profile.user == "testuser")
-    #expect(profile.totalPoints == 2500)
-    #expect(profile.totalTruePoints == 7500)
-    #expect(profile.memberSince == "2018-05-20 14:00:00")
-    #expect(profile.contribCount == 0)
-    #expect(profile.id == 99999)
-}
-
-/// Verifies that a client without any credentials throws authenticationFailed
-@Test func testNoCredentialsThrowsAuth() async {
-    RetroCredentialsManager.shared.clearAll()
-    let mockSession = MockURLSession()
-    mockSession.setMockResponse(data: Data())
-
-    let client = RetroAchievementsClient(urlSession: mockSession)
-
-    do {
-        _ = try await client.getUserProfile(username: "testuser")
-        #expect(Bool(false), "Should have thrown an error")
-    } catch let error as RetroError {
-        if case .authenticationFailed = error {
-            // Expected
-        } else {
-            #expect(Bool(false), "Expected authenticationFailed error, got \(error)")
-        }
-    } catch {
-        #expect(Bool(false), "Expected RetroError")
-    }
 }
 
 // MARK: - Model Tests
@@ -737,93 +442,395 @@ struct RetroAchievementsSettingsTests {
     #expect(response.accountType == "Registered")
 }
 
-// MARK: - Integration Tests
-@Test func testGetGameWithAchievements() async throws {
-    let mockSession = MockURLSession()
-    let testData = """
-    {
-        "ID": 1,
-        "Title": "Test Game",
-        "ConsoleID": 1,
-        "ConsoleName": "Test Console",
-        "NumAchievements": 2,
-        "Achievements": {
-            "1": {
-                "ID": 1,
-                "Title": "First Achievement",
-                "Points": 5
-            },
-            "2": {
-                "ID": 2,
-                "Title": "Second Achievement",
-                "Points": 10
+// Every client restores the same saved session at startup, even with a mock transport.
+@Suite(.serialized)
+struct ClientSessionTests {
+    init() {
+        RetroCredentialsManager.shared.clearAll()
+    }
+
+    @Test func testClientCreation() async {
+        let client = PVCheevos.client(username: "testuser", webAPIKey: "testkey")
+        await client.waitForInitialSession()
+        let isAuth = await client.isAuthenticated
+        #expect(isAuth == false)
+    }
+
+    @Test func testGetUserProfileSuccess() async throws {
+        let mockSession = MockURLSession()
+        let testData = """
+        {
+            "User": "testuser",
+            "TotalPoints": 1500,
+            "MemberSince": "2020-01-01",
+            "Motto": "Game on!"
+        }
+        """.data(using: .utf8)!
+
+        mockSession.setMockResponse(data: testData)
+
+        let credentials = RetroCredentials.webAPIKey(username: "testuser", webAPIKey: "testkey")
+        let client = RetroAchievementsClient(credentials: credentials, urlSession: mockSession)
+        await client.waitForInitialSession()
+
+        let profile = try await client.getUserProfile(username: "testuser")
+
+        #expect(profile.user == "testuser")
+        #expect(profile.totalPoints == 1500)
+        #expect(profile.memberSince == "2020-01-01")
+        #expect(profile.motto == "Game on!")
+    }
+
+    @Test func testGetUserAwardsSuccess() async throws {
+        let mockSession = MockURLSession()
+        let testData = """
+        {
+            "TotalAwardsCount": 5,
+            "MasteryAwardsCount": 2,
+            "VisibleUserAwards": [
+                {
+                    "AwardedAt": "2023-01-01",
+                    "AwardType": "Mastery",
+                    "Title": "Game Master"
+                }
+            ]
+        }
+        """.data(using: .utf8)!
+
+        mockSession.setMockResponse(data: testData)
+
+        let credentials = RetroCredentials.webAPIKey(username: "testuser", webAPIKey: "testkey")
+        let client = RetroAchievementsClient(credentials: credentials, urlSession: mockSession)
+        await client.waitForInitialSession()
+
+        let awards = try await client.getUserAwards(username: "testuser")
+
+        #expect(awards.totalAwardsCount == 5)
+        #expect(awards.masteryAwardsCount == 2)
+        #expect(awards.visibleUserAwards?.count == 1)
+        #expect(awards.visibleUserAwards?.first?.title == "Game Master")
+    }
+
+    @Test func testCredentialValidation() async {
+        let mockSession = MockURLSession()
+        let testData = """
+        {
+            "User": "testuser",
+            "TotalPoints": 1000
+        }
+        """.data(using: .utf8)!
+
+        mockSession.setMockResponse(data: testData)
+
+        let credentials = RetroCredentials.webAPIKey(username: "testuser", webAPIKey: "validkey")
+        let client = RetroAchievementsClient(credentials: credentials, urlSession: mockSession)
+        await client.waitForInitialSession()
+
+        let isValid = await client.validateCredentials()
+        #expect(isValid == true)
+    }
+
+    @Test func testCredentialValidationFailure() async {
+        let mockSession = MockURLSession()
+        mockSession.setMockResponse(data: Data(), statusCode: 401)
+
+        let credentials = RetroCredentials.webAPIKey(username: "testuser", webAPIKey: "invalidkey")
+        let client = RetroAchievementsClient(credentials: credentials, urlSession: mockSession)
+        await client.waitForInitialSession()
+
+        let isValid = await client.validateCredentials()
+        #expect(isValid == false)
+    }
+
+    /// Verifies that login followed by full profile fetch populates all profile fields
+    @Test func testLoginPopulatesFullProfile() async throws {
+        let mockSession = MockURLSession()
+
+        let loginData = """
+        {
+            "Success": true,
+            "User": "testuser",
+            "Token": "auth_token_12345",
+            "Score": 1500,
+            "SoftcoreScore": 800,
+            "Permissions": 1,
+            "AccountType": "Registered"
+        }
+        """.data(using: .utf8)!
+
+        let fullProfileData = """
+        {
+            "User": "testuser",
+            "UserPic": "/UserPic/testuser.png",
+            "MemberSince": "2019-03-15 10:30:00",
+            "TotalPoints": 1500,
+            "TotalSoftcorePoints": 800,
+            "TotalTruePoints": 4200,
+            "ContribCount": 5,
+            "ContribYield": 100,
+            "Permissions": 1,
+            "ID": 12345,
+            "Motto": "Retro gaming forever"
+        }
+        """.data(using: .utf8)!
+
+        await mockSession.enqueueResponse(data: loginData)
+        await mockSession.enqueueResponse(data: fullProfileData)
+
+        let client = RetroAchievementsClient(urlSession: mockSession)
+        await client.waitForInitialSession()
+        let session = try await client.login(username: "testuser", password: "testpass")
+
+        #expect(session.user.user == "testuser")
+        #expect(session.token == "auth_token_12345")
+        #expect(session.user.totalPoints == 1500)
+        #expect(session.user.totalTruePoints == 4200)
+        #expect(session.user.memberSince == "2019-03-15 10:30:00")
+        #expect(session.user.contribCount == 5)
+        #expect(session.user.contribYield == 100)
+        #expect(session.user.motto == "Retro gaming forever")
+        #expect(session.user.id == 12345)
+    }
+
+    /// Verifies login still succeeds even if the full profile fetch fails,
+    /// falling back to the partial profile from the login response
+    @Test func testLoginFallsBackToPartialProfileOnFetchFailure() async throws {
+        let mockSession = MockURLSession()
+
+        let loginData = """
+        {
+            "Success": true,
+            "User": "testuser",
+            "Token": "auth_token_12345",
+            "Score": 500,
+            "SoftcoreScore": 200
+        }
+        """.data(using: .utf8)!
+
+        await mockSession.enqueueResponse(data: loginData)
+        await mockSession.enqueueResponse(data: Data(), statusCode: 500)
+
+        let client = RetroAchievementsClient(urlSession: mockSession)
+        await client.waitForInitialSession()
+        let session = try await client.login(username: "testuser", password: "testpass")
+
+        #expect(session.user.user == "testuser")
+        #expect(session.user.totalPoints == 500)
+        #expect(session.user.totalSoftcorePoints == 200)
+        // These should be nil since the full profile fetch failed
+        #expect(session.user.memberSince == nil)
+        #expect(session.user.totalTruePoints == nil)
+        #expect(session.user.contribCount == nil)
+    }
+
+    /// Verifies login with wrong password throws authenticationFailed
+    @Test func testLoginFailure() async {
+        let mockSession = MockURLSession()
+        let loginData = """
+        {
+            "Success": false,
+            "User": null,
+            "Token": null
+        }
+        """.data(using: .utf8)!
+
+        mockSession.setMockResponse(data: loginData)
+
+        let client = RetroAchievementsClient(urlSession: mockSession)
+        await client.waitForInitialSession()
+
+        do {
+            _ = try await client.login(username: "testuser", password: "wrongpass")
+            #expect(Bool(false), "Should have thrown an error")
+        } catch let error as RetroError {
+            if case .authenticationFailed = error {
+                // Expected
+            } else {
+                #expect(Bool(false), "Expected authenticationFailed error, got \(error)")
             }
+        } catch {
+            #expect(Bool(false), "Expected RetroError")
         }
     }
-    """.data(using: .utf8)!
 
-    mockSession.setMockResponse(data: testData)
+    /// Verifies the PVCheevos.login convenience method works
+    @Test func testPVCheevosLoginMethod() async throws {
+        let mockSession = MockURLSession()
 
-    let credentials = RetroCredentials.webAPIKey(username: "testuser", webAPIKey: "testkey")
-    let client = RetroAchievementsClient(credentials: credentials, urlSession: mockSession)
+        let loginData = """
+        {
+            "Success": true,
+            "User": "testuser",
+            "Token": "auth_token_12345",
+            "Score": 1500
+        }
+        """.data(using: .utf8)!
 
-    let game = try await client.getGame(gameId: 1)
+        let fullProfileData = """
+        {
+            "User": "testuser",
+            "TotalPoints": 1500,
+            "MemberSince": "2020-06-01 00:00:00",
+            "TotalTruePoints": 3000
+        }
+        """.data(using: .utf8)!
 
-    #expect(game.id == 1)
-    #expect(game.title == "Test Game")
-    #expect(game.numAchievements == 2)
-    #expect(game.achievements?.count == 2)
+        await mockSession.enqueueResponse(data: loginData)
+        await mockSession.enqueueResponse(data: fullProfileData)
 
-    let firstAchievement = game.achievements?["1"]
-    #expect(firstAchievement?.title == "First Achievement")
-    #expect(firstAchievement?.points == 5)
-}
+        let client = try await PVCheevos.login(
+            username: "testuser",
+            password: "testpass",
+            urlSession: mockSession
+        )
 
-/// Verifies the full login → profile fetch → session check round trip
-@Test func testLoginToSessionRoundTrip() async throws {
-    RetroCredentialsManager.shared.clearAll()
-    let mockSession = MockURLSession()
+        let isAuth = await client.isAuthenticated
+        #expect(isAuth == true)
 
-    let loginData = """
-    {
-        "Success": true,
-        "User": "roundtrip_user",
-        "Token": "rt_token_abc",
-        "Score": 300,
-        "SoftcoreScore": 50
+        let username = await client.currentUsername
+        #expect(username == "testuser")
     }
-    """.data(using: .utf8)!
 
-    let fullProfileData = """
-    {
-        "User": "roundtrip_user",
-        "TotalPoints": 300,
-        "TotalSoftcorePoints": 50,
-        "TotalTruePoints": 900,
-        "MemberSince": "2021-11-01 08:00:00",
-        "ContribCount": 0,
-        "ContribYield": 0,
-        "UserPic": "/UserPic/roundtrip_user.png",
-        "ID": 54321
+    /// Verifies that a client created with web API key can call getUserProfile
+    @Test func testWebAPIKeyAuthFetchesProfile() async throws {
+        let mockSession = MockURLSession()
+        let profileData = """
+        {
+            "User": "testuser",
+            "TotalPoints": 2500,
+            "TotalTruePoints": 7500,
+            "MemberSince": "2018-05-20 14:00:00",
+            "ContribCount": 0,
+            "ContribYield": 0,
+            "ID": 99999,
+            "Motto": "Hello world"
+        }
+        """.data(using: .utf8)!
+
+        mockSession.setMockResponse(data: profileData)
+
+        let client = PVCheevos.client(username: "testuser", webAPIKey: "my_api_key", urlSession: mockSession)
+        await client.waitForInitialSession()
+        let profile = try await client.getUserProfile(username: "testuser")
+
+        #expect(profile.user == "testuser")
+        #expect(profile.totalPoints == 2500)
+        #expect(profile.totalTruePoints == 7500)
+        #expect(profile.memberSince == "2018-05-20 14:00:00")
+        #expect(profile.contribCount == 0)
+        #expect(profile.id == 99999)
     }
-    """.data(using: .utf8)!
 
-    await mockSession.enqueueResponse(data: loginData)
-    await mockSession.enqueueResponse(data: fullProfileData)
+    /// Verifies that a client without any credentials throws authenticationFailed
+    @Test func testNoCredentialsThrowsAuth() async {
+        let mockSession = MockURLSession()
+        mockSession.setMockResponse(data: Data())
 
-    let client = RetroAchievementsClient(urlSession: mockSession)
+        let client = RetroAchievementsClient(urlSession: mockSession)
+        await client.waitForInitialSession()
 
-    let isAuthBefore = await client.isAuthenticated
-    #expect(isAuthBefore == false)
+        do {
+            _ = try await client.getUserProfile(username: "testuser")
+            #expect(Bool(false), "Should have thrown an error")
+        } catch let error as RetroError {
+            if case .authenticationFailed = error {
+                // Expected
+            } else {
+                #expect(Bool(false), "Expected authenticationFailed error, got \(error)")
+            }
+        } catch {
+            #expect(Bool(false), "Expected RetroError")
+        }
+    }
 
-    let session = try await client.login(username: "roundtrip_user", password: "pass123")
+    @Test func testGetGameWithAchievements() async throws {
+        let mockSession = MockURLSession()
+        let testData = """
+        {
+            "ID": 1,
+            "Title": "Test Game",
+            "ConsoleID": 1,
+            "ConsoleName": "Test Console",
+            "NumAchievements": 2,
+            "Achievements": {
+                "1": {
+                    "ID": 1,
+                    "Title": "First Achievement",
+                    "Points": 5
+                },
+                "2": {
+                    "ID": 2,
+                    "Title": "Second Achievement",
+                    "Points": 10
+                }
+            }
+        }
+        """.data(using: .utf8)!
 
-    let isAuthAfter = await client.isAuthenticated
-    #expect(isAuthAfter == true)
+        mockSession.setMockResponse(data: testData)
 
-    #expect(session.user.user == "roundtrip_user")
-    #expect(session.user.totalTruePoints == 900)
-    #expect(session.user.memberSince == "2021-11-01 08:00:00")
-    #expect(session.user.id == 54321)
-    #expect(session.token == "rt_token_abc")
+        let credentials = RetroCredentials.webAPIKey(username: "testuser", webAPIKey: "testkey")
+        let client = RetroAchievementsClient(credentials: credentials, urlSession: mockSession)
+        await client.waitForInitialSession()
+
+        let game = try await client.getGame(gameId: 1)
+
+        #expect(game.id == 1)
+        #expect(game.title == "Test Game")
+        #expect(game.numAchievements == 2)
+        #expect(game.achievements?.count == 2)
+
+        let firstAchievement = game.achievements?["1"]
+        #expect(firstAchievement?.title == "First Achievement")
+        #expect(firstAchievement?.points == 5)
+    }
+
+    /// Verifies the full login → profile fetch → session check round trip
+    @Test func testLoginToSessionRoundTrip() async throws {
+        let mockSession = MockURLSession()
+
+        let loginData = """
+        {
+            "Success": true,
+            "User": "roundtrip_user",
+            "Token": "rt_token_abc",
+            "Score": 300,
+            "SoftcoreScore": 50
+        }
+        """.data(using: .utf8)!
+
+        let fullProfileData = """
+        {
+            "User": "roundtrip_user",
+            "TotalPoints": 300,
+            "TotalSoftcorePoints": 50,
+            "TotalTruePoints": 900,
+            "MemberSince": "2021-11-01 08:00:00",
+            "ContribCount": 0,
+            "ContribYield": 0,
+            "UserPic": "/UserPic/roundtrip_user.png",
+            "ID": 54321
+        }
+        """.data(using: .utf8)!
+
+        await mockSession.enqueueResponse(data: loginData)
+        await mockSession.enqueueResponse(data: fullProfileData)
+
+        let client = RetroAchievementsClient(urlSession: mockSession)
+        await client.waitForInitialSession()
+
+        let isAuthBefore = await client.isAuthenticated
+        #expect(isAuthBefore == false)
+
+        let session = try await client.login(username: "roundtrip_user", password: "pass123")
+
+        let isAuthAfter = await client.isAuthenticated
+        #expect(isAuthAfter == true)
+
+        #expect(session.user.user == "roundtrip_user")
+        #expect(session.user.totalTruePoints == 900)
+        #expect(session.user.memberSince == "2021-11-01 08:00:00")
+        #expect(session.user.id == 54321)
+        #expect(session.token == "rt_token_abc")
+    }
 }
