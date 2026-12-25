@@ -362,6 +362,8 @@ add("PVCoreBridge", [
 
 // MARK: - PVCoreAudio
 
+products.append(.library(name: "PVMixerTransport", targets: ["PVMixerTransport"]))
+
 products += [
         .library(
             name: "PVCoreAudio",
