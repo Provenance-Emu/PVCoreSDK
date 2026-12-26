@@ -55,15 +55,16 @@ final class WiiTiltFilterTests: XCTestCase {
         var normal = WiiTiltFilter()
         var inverted = WiiTiltFilter(isInverted: true)
         let gravity = simd_normalize(SIMD3<Double>(0.3, -0.2, -1))
-        var a = CGPoint.zero, b = CGPoint.zero
+        var plain = CGPoint.zero
+        var flipped = CGPoint.zero
         for _ in 0..<200 {
-            a = normal.update(gravity: gravity, mode: .upright)
-            b = inverted.update(gravity: gravity, mode: .upright)
+            plain = normal.update(gravity: gravity, mode: .upright)
+            flipped = inverted.update(gravity: gravity, mode: .upright)
         }
-        XCTAssertNotEqual(a.x, 0)
-        XCTAssertNotEqual(a.y, 0)
-        XCTAssertEqual(b.x, -a.x)
-        XCTAssertEqual(b.y, -a.y)
+        XCTAssertNotEqual(plain.x, 0)
+        XCTAssertNotEqual(plain.y, 0)
+        XCTAssertEqual(flipped.x, -plain.x)
+        XCTAssertEqual(flipped.y, -plain.y)
         XCTAssertEqual(inverted.update(gravity: SIMD3(1, 0, 0), mode: .off), .zero)
     }
 

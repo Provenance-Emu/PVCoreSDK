@@ -35,7 +35,8 @@ public struct ControllerPointerSettings: Codable, Equatable, Sendable {
 
     public var isEmpty: Bool {
         mode == nil && speed == nil && acceleration == nil && (bindings?.isEmpty ?? true) && shake == nil
-            && wiiTilt == nil && wiiTiltSensitivity == nil && wiiTiltInvert == nil && gyro == nil && gyroSensitivity == nil && gyroDeadZone == nil && gyroInvertX == nil && gyroInvertY == nil
+            && wiiTilt == nil && wiiTiltSensitivity == nil && wiiTiltInvert == nil
+            && gyro == nil && gyroSensitivity == nil && gyroDeadZone == nil && gyroInvertX == nil && gyroInvertY == nil
     }
 }
 
