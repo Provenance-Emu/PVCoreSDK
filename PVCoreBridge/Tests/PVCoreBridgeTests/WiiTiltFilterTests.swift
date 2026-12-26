@@ -22,6 +22,51 @@ final class WiiTiltFilterTests: XCTestCase {
         XCTAssertEqual(sideways.y, -1)
     }
 
+    /// Gravity for a pad rolled right side down by `degrees`.
+    private func rolled(_ degrees: Double) -> SIMD3<Double> {
+        let angle = degrees * .pi / 180
+        return SIMD3(sin(angle), 0, -cos(angle))
+    }
+
+    private func settledRoll(_ filter: inout WiiTiltFilter, degrees: Double) -> Double {
+        for _ in 0..<200 { _ = filter.update(gravity: rolled(degrees), mode: .upright) }
+        return filter.update(gravity: rolled(degrees), mode: .upright).x
+    }
+
+    func testSensitivityScalesTheTilt() {
+        var normal = WiiTiltFilter()
+        var doubled = WiiTiltFilter(sensitivity: 2)
+        var halved = WiiTiltFilter(sensitivity: 0.5)
+        let base = settledRoll(&normal, degrees: 15)
+        XCTAssertGreaterThan(base, 0)
+        XCTAssertEqual(settledRoll(&doubled, degrees: 15), base * 2, accuracy: 1e-6)
+        XCTAssertEqual(settledRoll(&halved, degrees: 15), base / 2, accuracy: 1e-6)
+        XCTAssertEqual(settledRoll(&doubled, degrees: 40), 1)
+    }
+
+    func testSensitivityIsClamped() {
+        XCTAssertEqual(WiiTiltFilter(sensitivity: 10).sensitivity, WiiTiltFilter.sensitivityRange.upperBound)
+        var filter = WiiTiltFilter()
+        filter.sensitivity = 0
+        XCTAssertEqual(filter.sensitivity, WiiTiltFilter.sensitivityRange.lowerBound)
+    }
+
+    func testInvertFlipsBothAxes() {
+        var normal = WiiTiltFilter()
+        var inverted = WiiTiltFilter(isInverted: true)
+        let gravity = simd_normalize(SIMD3<Double>(0.3, -0.2, -1))
+        var a = CGPoint.zero, b = CGPoint.zero
+        for _ in 0..<200 {
+            a = normal.update(gravity: gravity, mode: .upright)
+            b = inverted.update(gravity: gravity, mode: .upright)
+        }
+        XCTAssertNotEqual(a.x, 0)
+        XCTAssertNotEqual(a.y, 0)
+        XCTAssertEqual(b.x, -a.x)
+        XCTAssertEqual(b.y, -a.y)
+        XCTAssertEqual(inverted.update(gravity: SIMD3(1, 0, 0), mode: .off), .zero)
+    }
+
     func testStrongAccelerationDoesNotChangeTilt() {
         var filter = WiiTiltFilter()
         let settled = filter.update(gravity: SIMD3(1, 0, 0), mode: .upright)
