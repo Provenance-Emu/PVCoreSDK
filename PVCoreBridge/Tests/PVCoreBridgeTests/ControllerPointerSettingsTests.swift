@@ -172,6 +172,29 @@ final class ControllerPointerSettingsTests: XCTestCase {
         XCTAssertEqual(store.resolved(system: .Wii, gameMD5: "abc").wiiTilt, .sideways)
     }
 
+    func testTiltTuningDefaultsAndResolvesPerScope() {
+        let defaults = store.resolved(system: .Wii, gameMD5: "abc")
+        XCTAssertEqual(defaults.wiiTiltSensitivity, WiiTiltFilter.defaultSensitivity)
+        XCTAssertFalse(defaults.wiiTiltInvert)
+
+        store.update(.global) {
+            $0.wiiTiltSensitivity = 1.5
+            $0.wiiTiltInvert = true
+        }
+        store.update(.game(md5: "abc")) { $0.wiiTiltSensitivity = 99 }
+        let game = store.resolved(system: .Wii, gameMD5: "abc")
+        XCTAssertEqual(game.wiiTiltSensitivity, WiiTiltFilter.sensitivityRange.upperBound)
+        XCTAssertTrue(game.wiiTiltInvert)
+        XCTAssertEqual(store.resolved(system: .Wii, gameMD5: "other").wiiTiltSensitivity, 1.5)
+
+        store.update(.global) {
+            $0.wiiTiltSensitivity = nil
+            $0.wiiTiltInvert = nil
+        }
+        store.update(.game(md5: "abc")) { $0.wiiTiltSensitivity = nil }
+        XCTAssertTrue(store.settings(for: .game(md5: "abc")).isEmpty)
+    }
+
     func testTiltIsAutomaticUntilThePlayerChoosesOtherwise() {
         XCTAssertEqual(store.resolved(system: .Wii, gameMD5: "abc").wiiTilt, .automatic)
         store.update(.global) { $0.wiiTilt = WiiTiltMode.off }

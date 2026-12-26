@@ -20,6 +20,10 @@ public struct ControllerPointerSettings: Codable, Equatable, Sendable {
     /// Shaking a pad shakes the game's controller (the Wii Remote).
     public var shake: Bool?
     public var wiiTilt: WiiTiltMode?
+    /// How far the Wii Remote tilts for a given tilt of the pad or phone (`WiiTiltFilter.sensitivityRange`).
+    public var wiiTiltSensitivity: Double?
+    /// The Wii Remote tilts the opposite way.
+    public var wiiTiltInvert: Bool?
     /// Turning the pad moves the pointer too.
     public var gyro: Bool?
     public var gyroSensitivity: Double?
@@ -31,7 +35,8 @@ public struct ControllerPointerSettings: Codable, Equatable, Sendable {
 
     public var isEmpty: Bool {
         mode == nil && speed == nil && acceleration == nil && (bindings?.isEmpty ?? true) && shake == nil
-            && wiiTilt == nil && gyro == nil && gyroSensitivity == nil && gyroDeadZone == nil && gyroInvertX == nil && gyroInvertY == nil
+            && wiiTilt == nil && wiiTiltSensitivity == nil && wiiTiltInvert == nil
+            && gyro == nil && gyroSensitivity == nil && gyroDeadZone == nil && gyroInvertX == nil && gyroInvertY == nil
     }
 }
 
@@ -80,6 +85,8 @@ public final class ControllerPointerSettingsStore: @unchecked Sendable {
         /// Shaking a pad shakes the game's controller. On unless the player turned it off.
         public var shakeEnabled: Bool
         public var wiiTilt: WiiTiltMode
+        public var wiiTiltSensitivity: Double
+        public var wiiTiltInvert: Bool
         /// Turning the pad moves the pointer too.
         public var gyroEnabled: Bool
         public var gyroFilter: GyroPointerFilter
@@ -131,6 +138,9 @@ public final class ControllerPointerSettingsStore: @unchecked Sendable {
             mode: layers.lazy.compactMap(\.mode).first ?? .automatic, curve: curve,
             shakeEnabled: layers.lazy.compactMap(\.shake).first ?? true,
             wiiTilt: layers.lazy.compactMap(\.wiiTilt).first ?? .automatic,
+            wiiTiltSensitivity: WiiTiltFilter.clampedSensitivity(
+                layers.lazy.compactMap(\.wiiTiltSensitivity).first ?? WiiTiltFilter.defaultSensitivity),
+            wiiTiltInvert: layers.lazy.compactMap(\.wiiTiltInvert).first ?? false,
             gyroEnabled: layers.lazy.compactMap(\.gyro).first ?? false,
             gyroFilter: GyroPointerFilter(
                 sensitivity: layers.lazy.compactMap(\.gyroSensitivity).first ?? double(Self.gyroSensitivityKey),

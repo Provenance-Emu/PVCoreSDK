@@ -34,9 +34,28 @@ public enum DeviceScreenOrientation: Sendable {
 
 /// Estimates normalized pitch and roll from gravity. A face-up pad is neutral.
 public struct WiiTiltFilter {
+    public static let sensitivityRange: ClosedRange<Double> = 0.5...2.0
+    public static let defaultSensitivity = 1.0
+
+    /// How far the Remote tilts for a given tilt of the pad or phone. At 2 it is level to full
+    /// tilt in half the turn.
+    public var sensitivity: Double {
+        didSet { sensitivity = Self.clampedSensitivity(sensitivity) }
+    }
+    /// The Remote tilts the opposite way on both axes.
+    public var isInverted: Bool
+
     private var filtered = SIMD3<Double>(0, 0, -1)
 
-    public init() {}
+    public init(sensitivity: Double = WiiTiltFilter.defaultSensitivity, isInverted: Bool = false) {
+        self.sensitivity = Self.clampedSensitivity(sensitivity)
+        self.isInverted = isInverted
+    }
+
+    public static func clampedSensitivity(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultSensitivity }
+        return min(sensitivityRange.upperBound, max(sensitivityRange.lowerBound, value))
+    }
 
     public mutating func update(gravity: SIMD3<Double>, mode: WiiTiltMode) -> CGPoint {
         // `automatic` is resolved by the caller (`WiiTiltMode.resolved(for:)`); unresolved, it is off.
@@ -54,8 +73,8 @@ public struct WiiTiltFilter {
     }
 
     private func normalized(_ component: Double) -> Double {
-        let value = min(1, max(0, (abs(component) - 0.06) / (0.707 - 0.06)))
-        return component < 0 ? -value : value
+        let value = min(1, max(0, (abs(component) - 0.06) / (0.707 - 0.06) * sensitivity))
+        return (component < 0) != isInverted ? -value : value
     }
 }
 
