@@ -49,8 +49,16 @@ public extension Notification.Name {
     static let PVMouseButtonDidPress = Notification.Name("PVMouseButtonDidPress")
 }
 
-/// UserInfo key for `.PVMousePositionDidChange`; value is `NSValue(cgPoint:)`.
+/// UserInfo key for `.PVMousePositionDidChange`; value is an NSValue wrapping a CGPoint.
 public let PVMousePositionKey = "PVMousePositionKey"
+
+func mousePositionValue(_ point: CGPoint) -> NSValue {
+    #if os(macOS)
+    return NSValue(point: point)
+    #else
+    return NSValue(cgPoint: point)
+    #endif
+}
 
 /// Drives a ``MouseResponder`` from `GCMouse` delta events.
 ///
@@ -324,7 +332,7 @@ public let PVMousePositionKey = "PVMousePositionKey"
         NotificationCenter.default.post(
             name: .PVMousePositionDidChange,
             object: nil,
-            userInfo: [PVMousePositionKey: NSValue(cgPoint: point)]
+            userInfo: [PVMousePositionKey: mousePositionValue(point)]
         )
     }
 }

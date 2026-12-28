@@ -9,6 +9,10 @@
 import Foundation
 #if canImport(UIKit)
 import UIKit
+public typealias PVEdgeInsets = UIEdgeInsets
+#elseif os(macOS)
+import AppKit
+public typealias PVEdgeInsets = NSEdgeInsets
 #endif
 
 /// Protocol for cores that support safe area inset updates
@@ -16,7 +20,7 @@ import UIKit
 public protocol EmulatorCoreSafeAreaSupport {
     /// Update safe area insets for the core
     /// - Parameter safeInsets: The safe area insets from the view controller
-    @objc func updateSafeAreaInsets(_ safeInsets: UIEdgeInsets)
+    @objc func updateSafeAreaInsets(_ safeInsets: PVEdgeInsets)
 }
 
 /// Protocol for view controllers that support custom positioning (for DeltaSkin support)

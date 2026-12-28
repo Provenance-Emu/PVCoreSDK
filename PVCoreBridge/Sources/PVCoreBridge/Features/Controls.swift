@@ -7,10 +7,14 @@
 //
 
 import Foundation
+#if canImport(UIKit) && !os(watchOS)
 import UIKit
+#endif
 
 @objc public protocol ResponderClient: AnyObject {
+    #if canImport(UIKit) && !os(watchOS)
     func sendEvent(_ event: UIEvent?)
+    #endif
 }
 
 #if canImport(GameController)
