@@ -232,8 +232,10 @@ open class PVEmulatorCore: NSObject, ObjCBridgedCore, PVEmulatorCoreT {
 
     @objc open func initialize() {
 //        buildRingBuffers()
+        #if !os(macOS) && !os(watchOS)
         /// Fixes a race condition
         bridge.touchViewController = touchViewController
+        #endif
         bridge.initialize()
 
         frontBufferLock = .init()

@@ -32,7 +32,7 @@ import PVLogging
 import GameController
 #endif
 
-#if canImport(CoreMotion)
+#if canImport(CoreMotion) && !os(macOS)
 import CoreMotion
 #endif
 
@@ -89,7 +89,7 @@ import CoreMotion
                 // dt (1/60) instead of computing a large elapsed gap.
                 lastCallbackTime = 0
                 // Restart IMU if we should be using it.
-#if canImport(CoreMotion)
+#if canImport(CoreMotion) && !os(macOS)
                 if _shouldUseIMU() { _startIMU() }
 #endif
             } else {
@@ -97,7 +97,7 @@ import CoreMotion
                 // GCController hook stays active (minimal cost) so reconnects
                 // are still observed; _applyRotation guards on isEnabled.
                 lastCallbackTime = 0
-#if canImport(CoreMotion)
+#if canImport(CoreMotion) && !os(macOS)
                 _stopIMU()
 #endif
             }
@@ -126,7 +126,7 @@ import CoreMotion
 
     // MARK: - CoreMotion
 
-#if canImport(CoreMotion)
+#if canImport(CoreMotion) && !os(macOS)
     private var motionManager: CMMotionManager?
 #endif
 
@@ -183,7 +183,7 @@ import CoreMotion
         _hookCurrentController()
 #endif
 
-#if canImport(CoreMotion)
+#if canImport(CoreMotion) && !os(macOS)
         if _shouldUseIMU() {
             _startIMU()
         }
@@ -197,7 +197,7 @@ import CoreMotion
         _unhookCurrentController()
         _removeControllerObservers()
 #endif
-#if canImport(CoreMotion)
+#if canImport(CoreMotion) && !os(macOS)
         _stopIMU()
 #endif
     }
@@ -237,7 +237,7 @@ import CoreMotion
 
     private func _onControllerChanged() {
         _unhookCurrentController()
-#if canImport(CoreMotion)
+#if canImport(CoreMotion) && !os(macOS)
         _stopIMU()
 #endif
         // Don't restart input sources while disabled — the isEnabled didSet will
@@ -245,7 +245,7 @@ import CoreMotion
         // 60 Hz IMU activity (battery drain) while the game is paused.
         guard isEnabled, responder != nil else { return }
         _hookCurrentController()
-#if canImport(CoreMotion)
+#if canImport(CoreMotion) && !os(macOS)
         if _shouldUseIMU() { _startIMU() }
 #endif
     }
@@ -277,7 +277,7 @@ import CoreMotion
 
     // MARK: - CoreMotion IMU fallback
 
-#if canImport(CoreMotion)
+#if canImport(CoreMotion) && !os(macOS)
 
     /// Returns `true` when the device IMU should be active.
     private func _shouldUseIMU() -> Bool {
@@ -389,7 +389,7 @@ import CoreMotion
         NotificationCenter.default.post(
             name: .PVMousePositionDidChange,
             object: nil,
-            userInfo: [PVMousePositionKey: NSValue(cgPoint: point)]
+            userInfo: [PVMousePositionKey: mousePositionValue(point)]
         )
     }
 

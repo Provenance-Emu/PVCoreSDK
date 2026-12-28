@@ -20,7 +20,7 @@ public protocol PVViewportLayoutProvider: AnyObject {
     /// - Returns: The calculated viewport frame wrapped in NSValue, or nil if calculation failed
     @objc func calculateViewportFrame(
         containerSize: CGSize,
-        safeInsets: UIEdgeInsets,
+        safeInsets: PVEdgeInsets,
         isLandscape: Bool
     ) -> NSValue?
 
