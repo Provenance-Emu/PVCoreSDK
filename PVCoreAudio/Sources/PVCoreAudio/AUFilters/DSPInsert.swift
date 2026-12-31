@@ -18,19 +18,30 @@ public extension Defaults.Keys {
 public struct DSPInsert: Identifiable {
     public let name: String
     public let description: AudioComponentDescription
-    public var id: String { "\(description.componentManufacturer).\(description.componentSubType)" }
+    public var id: String { Self.identifier(for: description) }
+
+    /// Preserve legacy effect IDs. A music effect may share its manufacturer and subtype
+    /// with a standard effect, so only the additional type needs a prefix.
+    static func identifier(for description: AudioComponentDescription) -> String {
+        let pair = "\(description.componentManufacturer).\(description.componentSubType)"
+        return description.componentType == kAudioUnitType_MusicEffect ? "aumf." + pair : pair
+    }
 
     /// Discover installed AUv3 effects in display order.
     public static var available: [Self] {
-        let query = AudioComponentDescription(componentType: kAudioUnitType_Effect, componentSubType: 0,
-                                              componentManufacturer: 0, componentFlags: 0, componentFlagsMask: 0)
-        return AVAudioUnitComponentManager.shared().components(matching: query)
-            .filter { component in
+        var discovered: [String: Self] = [:]
+        for type in [kAudioUnitType_Effect, kAudioUnitType_MusicEffect] {
+            let query = AudioComponentDescription(componentType: type, componentSubType: 0,
+                                                  componentManufacturer: 0, componentFlags: 0, componentFlagsMask: 0)
+            for component in AVAudioUnitComponentManager.shared().components(matching: query) {
                 let description = component.audioComponentDescription
-                return description.componentFlags & AudioComponentFlags.isV3AudioUnit.rawValue != 0 && !isMixerSend(description)
+                guard description.componentFlags & AudioComponentFlags.isV3AudioUnit.rawValue != 0,
+                      !isMixerSend(description) else { continue }
+                let insert = Self(name: component.name, description: description)
+                discovered[insert.id] = insert
             }
-            .map { Self(name: $0.name, description: $0.audioComponentDescription) }
-            .sorted { $0.name < $1.name }
+        }
+        return discovered.values.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
     }
 
     static func isMixerSend(_ description: AudioComponentDescription) -> Bool {
@@ -38,22 +49,26 @@ public struct DSPInsert: Identifiable {
         return false
         #else
         let send = NativeMixerInsert.component
-        return description.componentManufacturer == send.componentManufacturer && description.componentSubType == send.componentSubType
+        return description.componentType == send.componentType && description.componentManufacturer == send.componentManufacturer
+            && description.componentSubType == send.componentSubType
         #endif
     }
 
     /// Dolphin's AVAudioEngine backend stores an NSKeyedArchiver state per component.
     static func nativeChain(_ rack: [DSPInsertSlot]) -> [String] {
         let entries = rack.compactMap { slot -> String? in
-            let ids = slot.component.split(separator: ".").compactMap { UInt32($0) }
-            guard ids.count == 2 else { return nil }
+            let musicEffect = slot.component.hasPrefix("aumf.")
+            let type = musicEffect ? kAudioUnitType_MusicEffect : kAudioUnitType_Effect
+            let pair = musicEffect ? slot.component.dropFirst("aumf.".count) : slot.component[...]
+            let fields = pair.split(separator: ".", omittingEmptySubsequences: false)
+            guard fields.count == 2, let manufacturer = UInt32(fields[0]), let subtype = UInt32(fields[1]) else { return nil }
             var encoded = ""
             if let state = slot.state,
                let plist = try? PropertyListSerialization.propertyList(from: state, format: nil) as? [String: Any],
                let data = try? NSKeyedArchiver.archivedData(withRootObject: plist, requiringSecureCoding: true) {
                 encoded = data.base64EncodedString()
             }
-            return "type:\(kAudioUnitType_Effect) sub:\(ids[1]) manu:\(ids[0])|\(slot.bypass ? 1 : 0)|\(encoded)"
+            return "type:\(type) sub:\(subtype) manu:\(manufacturer)|\(slot.bypass ? 1 : 0)|\(encoded)"
         }
         return entries
     }
@@ -79,8 +94,7 @@ public struct DSPInsert: Identifiable {
         var result: [UUID: AVAudioUnit] = [:]
         for slot in slots {
             guard let index = remaining.firstIndex(where: {
-                let d = $0.audioComponentDescription
-                return "\(d.componentManufacturer).\(d.componentSubType)" == slot.component
+                DSPInsert.identifier(for: $0.audioComponentDescription) == slot.component
             }) else { continue }
             let unit = remaining.remove(at: index)
             if slot.state == nil, !slot.values.isEmpty, !restored.contains(unit) {

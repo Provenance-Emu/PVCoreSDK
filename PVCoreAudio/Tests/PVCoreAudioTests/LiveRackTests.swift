@@ -153,6 +153,21 @@ final class LiveRackTests: XCTestCase {
         }
     }
 
+    func testMusicAndStandardEffectsWithMatchingSubtypeSurviveNativeSerialization() {
+        var description = AudioComponentDescription(componentType: kAudioUnitType_Effect, componentSubType: 456,
+                                                    componentManufacturer: 123, componentFlags: 0, componentFlagsMask: 0)
+        let legacy = DSPInsert(name: "Gain", description: description)
+        description.componentType = kAudioUnitType_MusicEffect
+        let music = DSPInsert(name: "Music Gain", description: description)
+        XCTAssertEqual(legacy.id, "123.456")
+        XCTAssertNotEqual(legacy.id, music.id)
+        let slots = [legacy, music].map { DSPInsertSlot(component: $0.id, name: $0.name) }
+        XCTAssertEqual(DSPInsert.nativeChain(slots), [
+            "type:\(kAudioUnitType_Effect) sub:456 manu:123|0|",
+            "type:\(kAudioUnitType_MusicEffect) sub:456 manu:123|0|"
+        ])
+    }
+
     func testNativeRackPreservesDuplicatesAndBypass() {
         let first = DSPInsertSlot(component: "123.456", name: "Test")
         var second = DSPInsertSlot(component: first.component, name: first.name)
@@ -165,8 +180,8 @@ final class LiveRackTests: XCTestCase {
     @MainActor
     func testParameterOnlyStateRestoresOncePerNativeInstance() async throws {
         let first = AVAudioUnitDelay()
-        let d = first.audioComponentDescription
-        var slot = DSPInsertSlot(component: "\(d.componentManufacturer).\(d.componentSubType)", name: "Delay")
+        let description = first.audioComponentDescription
+        var slot = DSPInsertSlot(component: DSPInsert.identifier(for: description), name: "Delay")
         let address = try XCTUnwrap(first.auAudioUnit.parameterTree?.allParameters.first { $0.flags.contains(.flag_IsWritable) }).address
         slot.values = [String(address): 25]
         let binding = NativeRackBinding()
@@ -208,8 +223,8 @@ final class LiveRackTests: XCTestCase {
         let query = AudioComponentDescription(componentType: kAudioUnitType_Effect, componentSubType: 0,
                                               componentManufacturer: 0, componentFlags: 0, componentFlagsMask: 0)
         let component = try XCTUnwrap(AVAudioUnitComponentManager.shared().components(matching: query).first {
-            let d = $0.audioComponentDescription
-            return "type:\(d.componentType) sub:\(d.componentSubType) manu:\(d.componentManufacturer)|0|" == id
+            let description = $0.audioComponentDescription
+            return "type:\(description.componentType) sub:\(description.componentSubType) manu:\(description.componentManufacturer)|0|" == id
         })
         let effect = try await AVAudioUnit.instantiate(with: component.audioComponentDescription, options: [])
         let layout = try XCTUnwrap(AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_MPEG_5_1_A))
