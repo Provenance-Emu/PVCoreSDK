@@ -15,4 +15,5 @@ jobs:
       - uses: actions/checkout@v4
       - run: xcodebuild -scheme PVCoreSDK-Package -destination "generic/platform=$PLATFORM Simulator" CODE_SIGNING_ALLOWED=NO build-for-testing
         env:
+          PVCORESDK_STANDALONE_BUILD: "1"
           PLATFORM: ${{ matrix.platform }}
