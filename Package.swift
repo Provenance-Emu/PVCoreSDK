@@ -630,9 +630,14 @@ products += [
         .library(
             name: "PVShaders",
             targets: ["PVShaders"]
-        ),
-        .library(name: "PVSlangRuntime", targets: ["PVSlangRuntimeExports"])
+        )
     ]
+// Xcode gives both the forwarding product and the dependency the same GUID
+// when building all products at the workspace root. Keep the forwarding target
+// in the build and preserve the legacy product for package consumers.
+if Context.environment["PVCORESDK_STANDALONE_BUILD"] != "1" {
+    products.append(.library(name: "PVSlangRuntime", targets: ["PVSlangRuntimeExports"]))
+}
 add("PVShaders", [
         .target(
             name: "PVSlangRuntimeExports",
