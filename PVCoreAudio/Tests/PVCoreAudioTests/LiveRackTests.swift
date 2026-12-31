@@ -55,30 +55,36 @@ final class LiveRackTests: XCTestCase {
         let builtin = AVAudioUnitReverb()
         rack.units = [builtin, delay, other]
         var slots = [first, missing, second]
-        func change(_ edit: LiveInsertEdit) throws {
+        func change(_ edit: LiveInsertEdit) async throws {
             let next = try edit.applying(to: slots)
-            try edit.applyNative(to: rack, binding: binding, original: slots, updated: next)
+            try await edit.applyNative(to: rack, binding: binding, original: slots, updated: next)
             slots = next
         }
-        try change(.move(second.id, to: 0))
+        try await change(.move(second.id, to: 0))
         XCTAssertEqual(rack.units, [builtin, other, delay])
         XCTAssertTrue(binding.bind(slots, to: rack.units)[second.id] === other)
         XCTAssertTrue(other.auAudioUnit.shouldBypassEffect)
-        try change(.remove(missing.id))
+        try await change(.remove(missing.id))
         XCTAssertEqual(rack.units, [builtin, other, delay])
-        try change(.remove(second.id))
+        try await change(.remove(second.id))
         XCTAssertEqual(rack.units, [builtin, delay])
         XCTAssertEqual(delay.wetDryMix, 28, accuracy: 0.01)
-        try change(.remove(first.id))
+        try await change(.remove(first.id))
         XCTAssertEqual(rack.units, [builtin])
         rack.reject = true
-        XCTAssertThrowsError(try change(.add(component)))
+        do {
+            try await change(.add(component))
+            XCTFail("Expected the native rack to reject the insert")
+        } catch LiveInsertError.native {}
         XCTAssertTrue(slots.isEmpty)
         rack.reject = false
-        try change(.add(component))
+        try await change(.add(component))
         XCTAssertEqual(rack.units.count, 2)
         XCTAssertEqual(slots.first?.component, component.id)
-        XCTAssertThrowsError(try change(.move(first.id, to: 0)))
+        do {
+            try await change(.move(first.id, to: 0))
+            XCTFail("Expected a stale slot to be rejected")
+        } catch LiveInsertError.changed {}
     }
 
     func testLiveEditsOnRunningStereoGraph() throws {
@@ -144,6 +150,7 @@ final class LiveRackTests: XCTestCase {
         func editNativeInsert(_ snapshot: [AnyObject], from: Int, to: Int, identifier: String?) -> Bool {
             guard !reject else { return false }
             if identifier != nil {
+                XCTAssertFalse(Thread.isMainThread, "AUv3 completion can require the main thread")
                 units.insert(AVAudioUnitDelay(), at: to)
             } else if from != NSNotFound {
                 let unit = units.remove(at: from)
@@ -209,11 +216,11 @@ final class LiveRackTests: XCTestCase {
         let delay = DSPInsert(name: "Echo", description: AVAudioUnitDelay().audioComponentDescription)
         let add = LiveInsertEdit.add(delay)
         let slots = try add.applying(to: [])
-        try add.applyNative(to: rack, binding: binding, original: [], updated: slots)
+        try await add.applyNative(to: rack, binding: binding, original: [], updated: slots)
         XCTAssertEqual(rack.units.count, 3)
         XCTAssertTrue(rack.units.last === send)
         let remove = LiveInsertEdit.remove(try XCTUnwrap(slots.first).id)
-        try remove.applyNative(to: rack, binding: binding, original: slots, updated: [])
+        try await remove.applyNative(to: rack, binding: binding, original: slots, updated: [])
         XCTAssertEqual(rack.units, [builtin, send])
         XCTAssertFalse(DSPInsert.available.contains { DSPInsert.isMixerSend($0.description) })
     }

@@ -2,6 +2,24 @@
 import AVFoundation
 import PVCoreBridge
 
+/// Only the native backend touches the graph under its own locks. The worker
+/// passes opaque node identities for validation and never reads node properties.
+private struct NativeInsertRequest: @unchecked Sendable {
+    let backend: PVNativeAudioRack
+    let snapshot: [AVAudioUnit]
+    let position: Int
+    let identifier: String
+
+    func perform() async -> Bool {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let success = backend.editNativeInsert?(snapshot, from: NSNotFound, to: position, identifier: identifier)
+                continuation.resume(returning: success == true)
+            }
+        }
+    }
+}
+
 /// A single rack operation. Moves use the final index, after removing the source.
 public enum LiveInsertEdit {
     case add(DSPInsert)
@@ -26,17 +44,21 @@ public enum LiveInsertEdit {
     }
 
     @MainActor
-    func applyNative(to backend: PVNativeAudioRack, binding: NativeRackBinding, original: [DSPInsertSlot], updated: [DSPInsertSlot]) throws {
+    func applyNative(to backend: PVNativeAudioRack, binding: NativeRackBinding, original: [DSPInsertSlot], updated: [DSPInsertSlot]) async throws {
         let snapshot = backend.nativeAudioUnits().compactMap { $0 as? AVAudioUnit }
         let active = binding.bind(original, to: snapshot)
         var from = NSNotFound
         var to = NSNotFound
-        var identifier: String?
         switch self {
         case .add(let component):
-            let d = component.description
-            identifier = "type:\(d.componentType) sub:\(d.componentSubType) manu:\(d.componentManufacturer)"
-            to = snapshot.firstIndex { DSPInsert.isMixerSend($0.audioComponentDescription) } ?? snapshot.count
+            let description = component.description
+            let identifier = "type:\(description.componentType) sub:\(description.componentSubType) manu:\(description.componentManufacturer)"
+            let position = snapshot.firstIndex { DSPInsert.isMixerSend($0.audioComponentDescription) } ?? snapshot.count
+            // Dolphin waits synchronously for AU instantiation. Let the main queue service
+            // extension callbacks while Dolphin holds its graph and boot locks.
+            let request = NativeInsertRequest(backend: backend, snapshot: snapshot, position: position, identifier: identifier)
+            guard await request.perform() else { throw LiveInsertError.native }
+            return
         case .remove(let id), .move(let id, _):
             if let unit = active[id], let position = snapshot.firstIndex(of: unit) {
                 from = position
@@ -50,7 +72,7 @@ public enum LiveInsertEdit {
                 }
             }
         }
-        guard backend.editNativeInsert?(snapshot, from: from, to: to, identifier: identifier) == true else {
+        guard backend.editNativeInsert?(snapshot, from: from, to: to, identifier: nil) == true else {
             throw LiveInsertError.native
         }
     }
