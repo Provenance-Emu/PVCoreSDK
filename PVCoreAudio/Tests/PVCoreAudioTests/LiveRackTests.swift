@@ -87,6 +87,29 @@ final class LiveRackTests: XCTestCase {
         } catch LiveInsertError.changed {}
     }
 
+    @MainActor
+    func testNativeAdditionPreservesLatestStateAndUndoesRejectedCommit() async throws {
+        let rack = TestRack()
+        let delay = AVAudioUnitDelay()
+        rack.units = [delay]
+        let component = DSPInsert(name: "Delay", description: delay.audioComponentDescription)
+        let original = DSPInsertSlot(component: component.id, name: component.name)
+        var current = original
+        current.bypass = true
+        current.state = Data([1, 2])
+        let edit = LiveInsertEdit.add(component)
+        let updated = try edit.applying(to: [original])
+        let merged = try LiveInsertEdit.mergingAddition(updated[1], original: [original], current: [current])
+        XCTAssertEqual(merged, [current, updated[1]])
+        do {
+            try await edit.applyNative(to: rack, binding: NativeRackBinding(), original: [original], updated: updated) {
+                _ = try LiveInsertEdit.mergingAddition(updated[1], original: [original], current: [])
+            }
+            XCTFail("Expected a conflicting removal to reject the commit")
+        } catch LiveInsertError.changed {}
+        XCTAssertEqual(rack.units, [delay])
+    }
+
     func testLiveEditsOnRunningStereoGraph() throws {
         let engine = AVAudioEngine()
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2))

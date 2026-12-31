@@ -10,13 +10,34 @@ private struct NativeInsertRequest: @unchecked Sendable {
     let position: Int
     let identifier: String
 
-    func perform() async -> Bool {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let success = backend.editNativeInsert?(snapshot, from: NSNotFound, to: position, identifier: identifier)
-                continuation.resume(returning: success == true)
+    func perform() async throws {
+        let progress = Progress(totalUnitCount: 1)
+        let inserted = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let success = !progress.isCancelled &&
+                        backend.editNativeInsert?(snapshot, from: NSNotFound, to: position, identifier: identifier) == true
+                    continuation.resume(returning: success)
+                }
             }
+        } onCancel: {
+            progress.cancel()
         }
+        if !inserted {
+            try Task.checkCancellation()
+            throw LiveInsertError.native
+        }
+    }
+
+    /// Never remove another instance if a route rebuild replaced the graph while loading.
+    @MainActor func undo(component: DSPInsert) {
+        let current = backend.nativeAudioUnits().compactMap { $0 as? AVAudioUnit }
+        guard current.count == snapshot.count + 1, current.indices.contains(position),
+              DSPInsert.identifier(for: current[position].audioComponentDescription) == component.id else { return }
+        var retained = current
+        retained.remove(at: position)
+        guard retained.elementsEqual(snapshot, by: { $0 === $1 }) else { return }
+        _ = backend.editNativeInsert?(current, from: position, to: NSNotFound, identifier: nil)
     }
 }
 
@@ -25,6 +46,14 @@ public enum LiveInsertEdit {
     case add(DSPInsert)
     case remove(UUID)
     case move(UUID, to: Int)
+
+    /// Preserve state and bypass changes saved while the extension was loading.
+    static func mergingAddition(_ slot: DSPInsertSlot, original: [DSPInsertSlot], current: [DSPInsertSlot]) throws -> [DSPInsertSlot] {
+        guard current.elementsEqual(original, by: { $0.id == $1.id && $0.component == $1.component }) else {
+            throw LiveInsertError.changed
+        }
+        return current + [slot]
+    }
 
     func applying(to rack: [DSPInsertSlot]) throws -> [DSPInsertSlot] {
         var result = rack
@@ -44,7 +73,8 @@ public enum LiveInsertEdit {
     }
 
     @MainActor
-    func applyNative(to backend: PVNativeAudioRack, binding: NativeRackBinding, original: [DSPInsertSlot], updated: [DSPInsertSlot]) async throws {
+    func applyNative(to backend: PVNativeAudioRack, binding: NativeRackBinding, original: [DSPInsertSlot], updated: [DSPInsertSlot],
+                     commitAddition: () throws -> Void = {}) async throws {
         let snapshot = backend.nativeAudioUnits().compactMap { $0 as? AVAudioUnit }
         let active = binding.bind(original, to: snapshot)
         var from = NSNotFound
@@ -57,7 +87,15 @@ public enum LiveInsertEdit {
             // Dolphin waits synchronously for AU instantiation. Let the main queue service
             // extension callbacks while Dolphin holds its graph and boot locks.
             let request = NativeInsertRequest(backend: backend, snapshot: snapshot, position: position, identifier: identifier)
-            guard await request.perform() else { throw LiveInsertError.native }
+            try Task.checkCancellation()
+            try await request.perform()
+            do {
+                try Task.checkCancellation()
+                try commitAddition()
+            } catch {
+                request.undo(component: component)
+                throw error
+            }
             return
         case .remove(let id), .move(let id, _):
             if let unit = active[id], let position = snapshot.firstIndex(of: unit) {

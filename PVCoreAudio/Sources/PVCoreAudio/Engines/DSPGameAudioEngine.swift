@@ -440,7 +440,11 @@ extension DSPGameAudioEngine {
         let original = Defaults[.dspRack]
         let updated = try edit.applying(to: original)
         if let nativeRack {
-            try await edit.applyNative(to: nativeRack, binding: nativeBinding, original: original, updated: updated)
+            try await edit.applyNative(to: nativeRack, binding: nativeBinding, original: original, updated: updated) {
+                guard let slot = updated.last else { throw LiveInsertError.changed }
+                Defaults[.dspRack] = try LiveInsertEdit.mergingAddition(slot, original: original, current: Defaults[.dspRack])
+            }
+            if case .add = edit { return }
         } else {
             let (source, format) = try liveRackSource()
             var added: AVAudioUnit?
